@@ -6,10 +6,12 @@ temp/*
 chroma-collections.parquet
 chroma-embeddings.parquet
 .DS_Store
-.env*
+.env
+.env.local
 notebook
 SDK/*
 log/*
 logs/
 parts/*
 json_results/*
+results/*
