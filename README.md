@@ -1,5 +1,5 @@
 <div align="center">
-  
+
 <a href="https://vectify.ai/pageindex" target="_blank">
   <img src="https://github.com/user-attachments/assets/46201e72-675b-43bc-bfbd-081cc6b65a1d" alt="PageIndex Banner" />
 </a>
@@ -7,13 +7,52 @@
 <br/>
 <br/>
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/14736" target="_blank"><img src="https://trendshift.io/api/badge/repositories/14736" alt="VectifyAI%2FPageIndex | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-</p>
-
 # PageIndex: Vectorless, Reasoning-based RAG
 
 <p align="center"><b>Reasoning-based RAG&nbsp; ◦ &nbsp;No Vector DB&nbsp; ◦ &nbsp;No Chunking&nbsp; ◦ &nbsp;Human-like Retrieval</b></p>
+
+</div>
+
+---
+
+## 🍴 About This Fork
+
+This is a fork of [VectifyAI/PageIndex](https://github.com/VectifyAI/PageIndex) with additions for **local RAG queries** without requiring the PageIndex API.
+
+### What's Added
+
+- **`local_rag.py`** — Query PageIndex trees locally using OpenAI or AWS Bedrock
+- **AWS Bedrock support** — Use Claude models via Bedrock API keys (no IAM setup needed)
+- **Simplified environment** — Uses `OPENAI_API_KEY` (auto-converts for upstream compatibility)
+
+### Quick Start
+
+```bash
+# Install dependencies
+pip install -r requirements.txt
+
+# Set up .env
+cp .env.example .env
+# Edit .env with your API keys
+
+# Generate a tree from a PDF (requires OpenAI)
+python run_pageindex.py --pdf_path document.pdf --if-add-node-text yes
+
+# Query with OpenAI
+python local_rag.py --tree results/document_structure.json --query "What are the conclusions?"
+
+# Or query with AWS Bedrock
+python local_rag.py --provider bedrock --tree results/document_structure.json --query "What are the conclusions?"
+
+# Interactive mode
+python local_rag.py --provider bedrock --tree results/document_structure.json -i
+```
+
+See the [upstream README content below](#-introduction-to-pageindex) for full documentation on PageIndex.
+
+---
+
+<div align="center">
 
 <h4 align="center">
   <a href="https://vectify.ai">🏠 Homepage</a>&nbsp; • &nbsp;
