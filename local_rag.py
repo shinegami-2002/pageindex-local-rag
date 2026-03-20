@@ -164,12 +164,41 @@ class BedrockProvider(LLMProvider):
             raise
 
 
+class OllamaProvider(LLMProvider):
+    """Ollama local provider using OpenAI-compatible API."""
+
+    def __init__(self, model: str = None, base_url: str = None):
+        import openai
+        self.model = model or os.getenv('OLLAMA_MODEL', 'qwen2.5:32b')
+        self.base_url = base_url or os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434/v1')
+        self.openai = openai
+
+    async def call(self, prompt: str, temperature: float = 0) -> str:
+        try:
+            client = self.openai.AsyncOpenAI(
+                base_url=self.base_url,
+                api_key="ollama"  # Ollama doesn't need a real key
+            )
+            response = await client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=temperature
+            )
+            content = response.choices[0].message.content
+            return content.strip() if content else ""
+        except Exception as e:
+            print(f"Error calling Ollama: {e}")
+            raise
+
+
 def get_provider(provider_name: str, model: str, region: str = None, api_key: str = None) -> LLMProvider:
     """Factory function to get the appropriate LLM provider."""
     if provider_name == "openai":
         return OpenAIProvider(model=model)
     elif provider_name == "bedrock":
         return BedrockProvider(model=model, region=region, api_key=api_key)
+    elif provider_name == "ollama":
+        return OllamaProvider(model=model)
     else:
         raise ValueError(f"Unknown provider: {provider_name}")
 
@@ -451,6 +480,10 @@ Examples:
   # OpenAI (default)
   python local_rag.py --pdf document.pdf --query "What are the conclusions?"
 
+  # Ollama (fully local, zero API costs)
+  python local_rag.py --provider ollama --pdf document.pdf --query "What are the conclusions?"
+  python local_rag.py --provider ollama --tree results/doc.json -i
+
   # AWS Bedrock with Claude
   python local_rag.py --provider bedrock --model us.anthropic.claude-sonnet-4-5-20250929-v1:0 \\
       --tree results/doc.json --query "What are the conclusions?"
@@ -459,7 +492,7 @@ Examples:
   python local_rag.py --provider bedrock --aws-region us-west-2 \\
       --tree results/doc.json -i
 
-  # Generate tree only (uses OpenAI)
+  # Generate tree only
   python local_rag.py --pdf document.pdf --generate-only
 
   # Interactive mode
@@ -494,7 +527,7 @@ Bedrock Models (use 'us.' prefix for cross-region inference):
 
     # Provider options
     parser.add_argument('--provider', type=str, default='openai',
-                        choices=['openai', 'bedrock'],
+                        choices=['openai', 'bedrock', 'ollama'],
                         help='LLM provider (default: openai)')
 
     # Model options
@@ -515,17 +548,34 @@ Bedrock Models (use 'us.' prefix for cross-region inference):
             args.model = 'gpt-4o'
         elif args.provider == 'bedrock':
             args.model = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
+        elif args.provider == 'ollama':
+            args.model = os.getenv('OLLAMA_MODEL', 'qwen2.5:32b')
 
-    # For OpenAI, ensure API key is set (needed for tree generation too)
-    api_key = os.getenv('OPENAI_API_KEY')
-    if args.pdf and not api_key:
-        print("Error: OPENAI_API_KEY required for tree generation")
-        print("Set OPENAI_API_KEY in your .env file")
-        sys.exit(1)
+    # Configure environment for pageindex internals based on provider
+    # This ensures tree generation uses the same provider as querying
+    os.environ['LLM_PROVIDER'] = args.provider
 
-    # Set CHATGPT_API_KEY for pageindex internals (it uses this env var)
-    if api_key:
-        os.environ['CHATGPT_API_KEY'] = api_key
+    if args.provider == 'ollama':
+        ollama_base_url = os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434/v1')
+        os.environ['OLLAMA_BASE_URL'] = ollama_base_url
+        os.environ['CHATGPT_API_KEY'] = 'ollama'
+        args.generation_model = args.model
+    elif args.provider == 'bedrock':
+        # Bedrock uses boto3 credentials (AWS_BEARER_TOKEN_BEDROCK or IAM role)
+        # Tree generation will use the same Bedrock model end-to-end
+        args.generation_model = args.model
+        # Set a dummy key so pageindex doesn't complain about missing CHATGPT_API_KEY
+        if not os.getenv('CHATGPT_API_KEY'):
+            os.environ['CHATGPT_API_KEY'] = 'bedrock'
+    else:
+        # OpenAI path
+        api_key = os.getenv('OPENAI_API_KEY')
+        if args.pdf and not api_key:
+            print("Error: OPENAI_API_KEY required for tree generation")
+            print("Set OPENAI_API_KEY in your .env file")
+            sys.exit(1)
+        if api_key:
+            os.environ['CHATGPT_API_KEY'] = api_key
 
     # Create provider for queries
     try:

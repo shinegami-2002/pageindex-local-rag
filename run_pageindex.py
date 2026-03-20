@@ -1,6 +1,8 @@
 import argparse
 import os
 import json
+from dotenv import load_dotenv
+load_dotenv()
 from pageindex import *
 from pageindex.page_index_md import md_to_tree
 

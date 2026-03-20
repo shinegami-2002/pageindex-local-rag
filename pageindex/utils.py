@@ -19,16 +19,60 @@ from types import SimpleNamespace as config
 
 CHATGPT_API_KEY = os.getenv("CHATGPT_API_KEY")
 
+def _get_provider():
+    """Get the LLM provider at call time (not import time) so env vars set after import are respected."""
+    return os.getenv("LLM_PROVIDER", "openai")
+
+# If using Ollama and no API key is set, default to "ollama" (Ollama doesn't need a real key)
+if os.getenv("OLLAMA_BASE_URL") and not CHATGPT_API_KEY:
+    CHATGPT_API_KEY = "ollama"
+
+# Bedrock client (lazy-initialized)
+_bedrock_client = None
+
+def _get_bedrock_client():
+    global _bedrock_client
+    if _bedrock_client is None:
+        import boto3
+        region = os.getenv('AWS_REGION') or os.getenv('AWS_DEFAULT_REGION') or 'us-east-1'
+        _bedrock_client = boto3.client('bedrock-runtime', region_name=region)
+    return _bedrock_client
+
+def _bedrock_call(model, messages, temperature=0):
+    """Call Bedrock Converse API. Returns (content, finish_reason)."""
+    client = _get_bedrock_client()
+    bedrock_messages = []
+    for msg in messages:
+        bedrock_messages.append({
+            "role": msg["role"],
+            "content": [{"text": msg["content"]}]
+        })
+    response = client.converse(
+        modelId=model,
+        messages=bedrock_messages,
+        inferenceConfig={"temperature": temperature, "maxTokens": 4096}
+    )
+    output = response.get('output', {})
+    message = output.get('message', {})
+    content = message.get('content', [])
+    text = content[0].get('text', '').strip() if content else ""
+    stop_reason = response.get('stopReason', 'end_turn')
+    finish = "max_output_reached" if stop_reason == "max_tokens" else "finished"
+    return text, finish
+
 def count_tokens(text, model=None):
     if not text:
         return 0
-    enc = tiktoken.encoding_for_model(model)
+    try:
+        enc = tiktoken.encoding_for_model(model)
+    except KeyError:
+        # Fallback for non-OpenAI models (e.g., Ollama models like qwen2.5:32b)
+        enc = tiktoken.get_encoding("cl100k_base")
     tokens = enc.encode(text)
     return len(tokens)
 
 def ChatGPT_API_with_finish_reason(model, prompt, api_key=CHATGPT_API_KEY, chat_history=None):
     max_retries = 10
-    client = openai.OpenAI(api_key=api_key)
     for i in range(max_retries):
         try:
             if chat_history:
@@ -36,7 +80,14 @@ def ChatGPT_API_with_finish_reason(model, prompt, api_key=CHATGPT_API_KEY, chat_
                 messages.append({"role": "user", "content": prompt})
             else:
                 messages = [{"role": "user", "content": prompt}]
-            
+
+            if _get_provider() == "bedrock":
+                return _bedrock_call(model, messages, temperature=0)
+
+            client_kwargs = {"api_key": api_key}
+            if os.getenv("OLLAMA_BASE_URL"):
+                client_kwargs["base_url"] = os.getenv("OLLAMA_BASE_URL")
+            client = openai.OpenAI(**client_kwargs)
             response = client.chat.completions.create(
                 model=model,
                 messages=messages,
@@ -51,7 +102,7 @@ def ChatGPT_API_with_finish_reason(model, prompt, api_key=CHATGPT_API_KEY, chat_
             print('************* Retrying *************')
             logging.error(f"Error: {e}")
             if i < max_retries - 1:
-                time.sleep(1)  # Wait for 1秒 before retrying
+                time.sleep(1)
             else:
                 logging.error('Max retries reached for prompt: ' + prompt)
                 return "Error"
@@ -60,7 +111,6 @@ def ChatGPT_API_with_finish_reason(model, prompt, api_key=CHATGPT_API_KEY, chat_
 
 def ChatGPT_API(model, prompt, api_key=CHATGPT_API_KEY, chat_history=None):
     max_retries = 10
-    client = openai.OpenAI(api_key=api_key)
     for i in range(max_retries):
         try:
             if chat_history:
@@ -68,19 +118,27 @@ def ChatGPT_API(model, prompt, api_key=CHATGPT_API_KEY, chat_history=None):
                 messages.append({"role": "user", "content": prompt})
             else:
                 messages = [{"role": "user", "content": prompt}]
-            
+
+            if _get_provider() == "bedrock":
+                text, _ = _bedrock_call(model, messages, temperature=0)
+                return text
+
+            client_kwargs = {"api_key": api_key}
+            if os.getenv("OLLAMA_BASE_URL"):
+                client_kwargs["base_url"] = os.getenv("OLLAMA_BASE_URL")
+            client = openai.OpenAI(**client_kwargs)
             response = client.chat.completions.create(
                 model=model,
                 messages=messages,
                 temperature=0,
             )
-   
+
             return response.choices[0].message.content
         except Exception as e:
             print('************* Retrying *************')
             logging.error(f"Error: {e}")
             if i < max_retries - 1:
-                time.sleep(1)  # Wait for 1秒 before retrying
+                time.sleep(1)
             else:
                 logging.error('Max retries reached for prompt: ' + prompt)
                 return "Error"
@@ -91,7 +149,17 @@ async def ChatGPT_API_async(model, prompt, api_key=CHATGPT_API_KEY):
     messages = [{"role": "user", "content": prompt}]
     for i in range(max_retries):
         try:
-            async with openai.AsyncOpenAI(api_key=api_key) as client:
+            if _get_provider() == "bedrock":
+                loop = asyncio.get_event_loop()
+                text, _ = await loop.run_in_executor(
+                    None, _bedrock_call, model, messages, 0
+                )
+                return text
+
+            client_kwargs = {"api_key": api_key}
+            if os.getenv("OLLAMA_BASE_URL"):
+                client_kwargs["base_url"] = os.getenv("OLLAMA_BASE_URL")
+            async with openai.AsyncOpenAI(**client_kwargs) as client:
                 response = await client.chat.completions.create(
                     model=model,
                     messages=messages,
@@ -102,10 +170,10 @@ async def ChatGPT_API_async(model, prompt, api_key=CHATGPT_API_KEY):
             print('************* Retrying *************')
             logging.error(f"Error: {e}")
             if i < max_retries - 1:
-                await asyncio.sleep(1)  # Wait for 1s before retrying
+                await asyncio.sleep(1)
             else:
                 logging.error('Max retries reached for prompt: ' + prompt)
-                return "Error"  
+                return "Error"
             
             
 def get_json_content(response):
