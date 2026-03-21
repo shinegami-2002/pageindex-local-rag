@@ -2,6 +2,30 @@
 
 Run the full PageIndex RAG pipeline (tree generation + querying) 100% locally with zero API costs.
 
+## Test Results (Qwen3 32B on Ollama)
+
+Successfully tested on a Windows machine with 48GB VRAM / 128GB RAM.
+
+### Tree Generation
+The pipeline detected the table of contents, built a hierarchical tree with 16 nodes, and self-corrected to 86.67% accuracy before auto-fixing remaining issues.
+
+![Tree Generation](docs/test-results/01-tree-generation.png)
+
+### Query: "What type is Pikachu?"
+Simple lookup. Retrieved 2 relevant nodes (Starter Pokemon, Electric Type Pokemon) and answered correctly.
+
+![Pikachu Query](docs/test-results/02-query-pikachu.png)
+
+### Query: "Which starter Pokemon has the highest base speed stat across all three generations?"
+Multi-hop reasoning across 3 sections. Retrieved all 3 starter nodes, compared 9 Pokemon, correctly identified Treecko (Speed 70).
+
+![Starter Speed Query](docs/test-results/04-query-starter-speed.png)
+
+### Query: "What legendary Pokemon are weak to Electric type attacks?"
+Cross-section reasoning. Retrieved Legendary nodes + Type Effectiveness chart, cross-referenced types, identified all 7 correct legendaries.
+
+![Legendary Weakness Query](docs/test-results/03-query-legendary-weakness.png)
+
 ## Prerequisites
 
 ### 1. Install Ollama
